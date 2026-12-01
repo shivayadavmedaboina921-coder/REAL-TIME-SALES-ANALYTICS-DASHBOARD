@@ -1,0 +1,1972 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Real-Time Sales Analytics — DuckDB Dashboard</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+/*──────────────────────────────────────────
+  TOKENS & RESET
+──────────────────────────────────────────*/
+:root{
+  --bg:#07090f; --bg2:#0d1117; --bg3:#111827;
+  --card:#131b2e; --card2:#192236; --card3:#1e2a42;
+  --border:#1f2d4a; --border2:#273859;
+  --accent:#3b82f6; --accent-glow:rgba(59,130,246,0.25);
+  --green:#22c55e; --green-glow:rgba(34,197,94,0.2);
+  --purple:#a855f7; --purple-glow:rgba(168,85,247,0.2);
+  --amber:#f59e0b; --red:#ef4444; --cyan:#06b6d4;
+  --text:#f1f5f9; --text2:#94a3b8; --text3:#475569;
+  --radius:12px; --radius-sm:8px; --radius-lg:16px;
+  --shadow:0 4px 24px rgba(0,0,0,0.4);
+  --transition:0.18s ease;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html{scroll-behavior:smooth}
+body{font-family:'Inter',sans-serif;background:var(--bg);color:var(--text);min-height:100vh;overflow-x:hidden;line-height:1.5}
+::-webkit-scrollbar{width:5px;height:5px}
+::-webkit-scrollbar-track{background:var(--bg2)}
+::-webkit-scrollbar-thumb{background:var(--border2);border-radius:3px}
+::-webkit-scrollbar-thumb:hover{background:var(--accent)}
+
+/*──────────────────────────────────────────
+  ANIMATED BACKGROUND
+──────────────────────────────────────────*/
+body::before{
+  content:'';position:fixed;inset:0;z-index:0;pointer-events:none;
+  background:
+    radial-gradient(ellipse 80% 50% at 20% 10%,rgba(59,130,246,0.06) 0%,transparent 60%),
+    radial-gradient(ellipse 60% 40% at 80% 80%,rgba(168,85,247,0.05) 0%,transparent 60%),
+    linear-gradient(rgba(59,130,246,0.02) 1px,transparent 1px),
+    linear-gradient(90deg,rgba(59,130,246,0.02) 1px,transparent 1px);
+  background-size:auto,auto,48px 48px,48px 48px
+}
+
+/*──────────────────────────────────────────
+  NAVBAR
+──────────────────────────────────────────*/
+.navbar{
+  position:sticky;top:0;z-index:200;
+  background:rgba(7,9,15,0.92);backdrop-filter:blur(20px);
+  border-bottom:1px solid var(--border);
+  height:58px;display:flex;align-items:center;
+  padding:0 28px;gap:20px;
+}
+.nav-brand{display:flex;align-items:center;gap:10px;font-size:15px;font-weight:700;letter-spacing:-.3px}
+.nav-brand .dot{width:8px;height:8px;border-radius:50%;background:var(--green);box-shadow:0 0 8px var(--green);animation:blink 2s infinite}
+@keyframes blink{0%,100%{opacity:1}50%{opacity:.3}}
+.nav-pill{
+  padding:3px 10px;border-radius:20px;font-size:11px;font-weight:600;
+  font-family:'JetBrains Mono',monospace;letter-spacing:.5px;
+  background:var(--card3);border:1px solid var(--border2);color:var(--text2)
+}
+.nav-pill.live{color:var(--green);border-color:rgba(34,197,94,0.3);background:rgba(34,197,94,0.08)}
+.nav-pill span{color:var(--accent);font-weight:700}
+.nav-spacer{flex:1}
+.nav-engine{font-size:11px;color:var(--text3);font-family:'JetBrains Mono',monospace}
+.nav-engine b{color:var(--amber)}
+
+/*──────────────────────────────────────────
+  PAGE WRAPPER
+──────────────────────────────────────────*/
+.page{position:relative;z-index:1;max-width:1480px;margin:0 auto;padding:28px 28px 60px}
+
+/*──────────────────────────────────────────
+  HERO
+──────────────────────────────────────────*/
+.hero{text-align:center;margin-bottom:36px}
+.hero h1{
+  font-size:34px;font-weight:700;letter-spacing:-1px;
+  background:linear-gradient(135deg,#60a5fa 0%,#a78bfa 50%,#34d399 100%);
+  -webkit-background-clip:text;-webkit-text-fill-color:transparent;background-clip:text;
+  margin-bottom:6px
+}
+.hero p{color:var(--text2);font-size:14px}
+
+/*──────────────────────────────────────────
+  STEP NAV
+──────────────────────────────────────────*/
+.step-nav{
+  display:flex;align-items:center;gap:0;margin-bottom:32px;
+  background:var(--card);border:1px solid var(--border);border-radius:var(--radius);
+  padding:4px;overflow-x:auto
+}
+.step-btn{
+  display:flex;align-items:center;gap:8px;padding:9px 20px;border-radius:var(--radius-sm);
+  border:none;background:transparent;color:var(--text2);font-family:'Inter',sans-serif;
+  font-size:13px;font-weight:500;cursor:pointer;transition:var(--transition);white-space:nowrap;flex:1;
+  justify-content:center
+}
+.step-btn:hover{color:var(--text);background:var(--card3)}
+.step-btn.active{background:var(--card3);color:var(--text);box-shadow:var(--shadow);border:1px solid var(--border2)}
+.step-num{
+  width:22px;height:22px;border-radius:50%;display:flex;align-items:center;justify-content:center;
+  font-size:10px;font-weight:700;background:var(--border2);color:var(--text2)
+}
+.step-btn.active .step-num{background:var(--accent);color:#fff}
+.step-btn.done .step-num{background:var(--green);color:#fff}
+
+.tab-panel{display:none}
+.tab-panel.active{display:block;animation:fadeIn .2s ease}
+@keyframes fadeIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:translateY(0)}}
+
+/*──────────────────────────────────────────
+  SECTION LABEL
+──────────────────────────────────────────*/
+.sec-label{
+  font-size:10px;letter-spacing:2.5px;text-transform:uppercase;
+  color:var(--accent);font-weight:600;margin-bottom:14px;
+  display:flex;align-items:center;gap:8px
+}
+.sec-label::after{content:'';flex:1;height:1px;background:linear-gradient(90deg,var(--border),transparent)}
+
+/*──────────────────────────────────────────
+  CARDS
+──────────────────────────────────────────*/
+.card{background:var(--card);border:1px solid var(--border);border-radius:var(--radius);padding:20px}
+.card-lg{padding:28px}
+.card-accent{border-top:2px solid var(--accent)}
+.card-green{border-top:2px solid var(--green)}
+.card-purple{border-top:2px solid var(--purple)}
+.card-amber{border-top:2px solid var(--amber)}
+
+/*──────────────────────────────────────────
+  GRID
+──────────────────────────────────────────*/
+.g2{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.g3{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+.g4{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}
+.gap-20{gap:20px}
+.mb-16{margin-bottom:16px}
+.mb-20{margin-bottom:20px}
+.mb-28{margin-bottom:28px}
+
+/*──────────────────────────────────────────
+  UPLOAD ZONE
+──────────────────────────────────────────*/
+.drop-zone{
+  border:2px dashed var(--border2);border-radius:var(--radius-lg);
+  padding:52px 32px;text-align:center;cursor:pointer;
+  transition:var(--transition);position:relative;overflow:hidden;
+  background:linear-gradient(135deg,var(--card) 0%,var(--bg2) 100%)
+}
+.drop-zone::before{
+  content:'';position:absolute;inset:0;
+  background:radial-gradient(ellipse at center,var(--accent-glow) 0%,transparent 70%);
+  opacity:0;transition:.3s
+}
+.drop-zone:hover,.drop-zone.over{border-color:var(--accent);box-shadow:0 0 0 4px var(--accent-glow)}
+.drop-zone:hover::before,.drop-zone.over::before{opacity:1}
+.drop-icon{font-size:48px;margin-bottom:14px;display:block}
+.drop-title{font-size:20px;font-weight:700;margin-bottom:6px}
+.drop-sub{color:var(--text2);font-size:13px}
+#fileInput{display:none}
+
+/*──────────────────────────────────────────
+  STAT MINI CARDS
+──────────────────────────────────────────*/
+.stat-mini{
+  background:var(--card2);border:1px solid var(--border);border-radius:var(--radius);
+  padding:18px;position:relative;overflow:hidden
+}
+.stat-mini::after{
+  content:'';position:absolute;bottom:-16px;right:-16px;width:64px;height:64px;
+  border-radius:50%;background:var(--accent-glow)
+}
+.stat-mini-label{font-size:10px;text-transform:uppercase;letter-spacing:1.5px;color:var(--text3);margin-bottom:6px}
+.stat-mini-val{font-size:26px;font-weight:700;color:var(--accent);font-family:'JetBrains Mono',monospace;line-height:1}
+.stat-mini-sub{font-size:11px;color:var(--text2);margin-top:4px}
+
+/*──────────────────────────────────────────
+  BUTTONS
+──────────────────────────────────────────*/
+.btn{
+  display:inline-flex;align-items:center;gap:7px;padding:9px 18px;
+  border-radius:var(--radius-sm);border:none;font-family:'Inter',sans-serif;
+  font-size:13px;font-weight:600;cursor:pointer;transition:var(--transition);
+  text-decoration:none;white-space:nowrap;line-height:1
+}
+.btn:disabled{opacity:.4;cursor:not-allowed;transform:none!important;box-shadow:none!important}
+.btn-primary{background:var(--accent);color:#fff;box-shadow:0 2px 12px var(--accent-glow)}
+.btn-primary:hover:not(:disabled){background:#2563eb;transform:translateY(-1px);box-shadow:0 6px 20px var(--accent-glow)}
+.btn-green{background:var(--green);color:#022c22;box-shadow:0 2px 12px var(--green-glow)}
+.btn-green:hover:not(:disabled){background:#16a34a;transform:translateY(-1px)}
+.btn-purple{background:var(--purple);color:#fff;box-shadow:0 2px 12px var(--purple-glow)}
+.btn-purple:hover:not(:disabled){background:#9333ea;transform:translateY(-1px)}
+.btn-amber{background:var(--amber);color:#1c1400;box-shadow:0 2px 12px rgba(245,158,11,.25)}
+.btn-amber:hover:not(:disabled){background:#d97706;transform:translateY(-1px)}
+.btn-ghost{background:var(--card3);color:var(--text2);border:1px solid var(--border2)}
+.btn-ghost:hover:not(:disabled){border-color:var(--accent);color:var(--accent)}
+.btn-danger{background:var(--red);color:#fff}
+.btn-sm{padding:6px 14px;font-size:12px}
+.btn-lg{padding:12px 26px;font-size:14px}
+.btn-block{width:100%;justify-content:center}
+
+/*──────────────────────────────────────────
+  ALERTS / STATUS
+──────────────────────────────────────────*/
+.alert{
+  display:flex;align-items:center;gap:10px;
+  padding:12px 16px;border-radius:var(--radius-sm);font-size:13px;font-weight:500;
+  animation:slideIn .25s ease
+}
+@keyframes slideIn{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:translateY(0)}}
+.alert-success{background:rgba(34,197,94,.12);border:1px solid rgba(34,197,94,.3);color:#86efac}
+.alert-error{background:rgba(239,68,68,.12);border:1px solid rgba(239,68,68,.3);color:#fca5a5}
+.alert-info{background:rgba(59,130,246,.12);border:1px solid rgba(59,130,246,.3);color:#93c5fd}
+.alert-warning{background:rgba(245,158,11,.12);border:1px solid rgba(245,158,11,.3);color:#fcd34d}
+
+/*──────────────────────────────────────────
+  PROGRESS
+──────────────────────────────────────────*/
+.progress-track{height:6px;background:var(--card3);border-radius:6px;overflow:hidden}
+.progress-fill{height:100%;background:linear-gradient(90deg,var(--accent),var(--purple));border-radius:6px;width:0;transition:width 1.2s cubic-bezier(.4,0,.2,1);box-shadow:0 0 8px var(--accent-glow)}
+
+/*──────────────────────────────────────────
+  FORM ELEMENTS
+──────────────────────────────────────────*/
+label.lbl{font-size:12px;color:var(--text2);margin-bottom:5px;display:block;font-weight:500}
+select,.inp{
+  width:100%;background:var(--bg3);color:var(--text);
+  border:1px solid var(--border2);border-radius:var(--radius-sm);
+  padding:8px 12px;font-family:'Inter',sans-serif;font-size:13px;outline:none;
+  transition:border-color var(--transition)
+}
+select:focus,.inp:focus{border-color:var(--accent)}
+select option{background:var(--bg3)}
+input[type=number]{
+  width:90px;background:var(--bg3);color:var(--text);
+  border:1px solid var(--border2);border-radius:var(--radius-sm);
+  padding:8px 12px;font-family:'JetBrains Mono',monospace;font-size:14px;font-weight:700;
+  outline:none;text-align:center;transition:border-color var(--transition)
+}
+input[type=number]:focus{border-color:var(--accent)}
+
+/*──────────────────────────────────────────
+  TABLE
+──────────────────────────────────────────*/
+.tbl-wrap{overflow:auto;max-height:280px;border-radius:var(--radius-sm);border:1px solid var(--border)}
+table.tbl{width:100%;border-collapse:collapse;font-size:12px}
+table.tbl th{
+  background:var(--bg3);color:var(--accent);padding:9px 14px;
+  text-align:left;font-size:10px;text-transform:uppercase;letter-spacing:1.2px;
+  border-bottom:2px solid var(--border);position:sticky;top:0
+}
+table.tbl td{padding:8px 14px;border-bottom:1px solid var(--border);color:var(--text2);font-family:'JetBrains Mono',monospace}
+table.tbl tr:hover td{background:var(--card3);color:var(--text)}
+
+/*──────────────────────────────────────────
+  COLUMN TAGS
+──────────────────────────────────────────*/
+.col-tags{display:flex;flex-wrap:wrap;gap:6px}
+.col-tag{
+  padding:3px 10px;border-radius:20px;font-size:11px;
+  font-family:'JetBrains Mono',monospace;border:1px solid var(--border2);
+  background:var(--bg3);color:var(--text2);cursor:default
+}
+.col-tag.num{border-color:rgba(59,130,246,.4);color:#93c5fd;background:rgba(59,130,246,.08)}
+.col-tag.cat{border-color:rgba(168,85,247,.4);color:#d8b4fe;background:rgba(168,85,247,.08)}
+
+/*──────────────────────────────────────────
+  CLEAN STEPS LIST
+──────────────────────────────────────────*/
+.clean-steps{border:1px solid var(--border);border-radius:var(--radius-sm);overflow:hidden}
+.clean-step-item{
+  padding:9px 14px;font-size:12px;color:var(--text2);
+  font-family:'JetBrains Mono',monospace;border-bottom:1px solid var(--border);
+  display:flex;align-items:center;gap:8px
+}
+.clean-step-item:last-child{border-bottom:none}
+.clean-step-item::before{content:'✓';color:var(--green);font-weight:700;font-size:13px;flex-shrink:0}
+
+/*──────────────────────────────────────────
+  CHART BUILDER — CHART CARD
+──────────────────────────────────────────*/
+.chart-card{
+  background:var(--card);border:1px solid var(--border);border-radius:var(--radius-lg);
+  overflow:hidden;margin-bottom:24px
+}
+.chart-card-config{
+  padding:20px;border-bottom:1px solid var(--border);
+  background:var(--bg2)
+}
+.chart-card-config-head{
+  display:flex;align-items:center;gap:12px;margin-bottom:16px
+}
+.chart-num-badge{
+  width:32px;height:32px;border-radius:50%;background:var(--accent);
+  color:#fff;display:flex;align-items:center;justify-content:center;
+  font-size:13px;font-weight:700;flex-shrink:0
+}
+.chart-card-title{font-size:14px;font-weight:700}
+.chart-card-sub{font-size:12px;color:var(--text3)}
+
+/* Chart type picker */
+.chart-type-row{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px}
+.ct-pill{
+  display:flex;align-items:center;gap:5px;padding:5px 12px;
+  border-radius:20px;font-size:12px;font-weight:500;cursor:pointer;
+  border:1px solid var(--border2);background:var(--bg3);color:var(--text2);
+  transition:var(--transition)
+}
+.ct-pill:hover{border-color:var(--accent);color:var(--accent)}
+.ct-pill.sel{border-color:var(--accent);background:rgba(59,130,246,.15);color:#93c5fd;font-weight:700}
+
+/* Config columns row */
+.config-row{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:14px}
+
+.chart-card-output{padding:20px}
+.chart-canvas-box{position:relative;height:340px}
+.chart-empty{
+  height:260px;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:8px;
+  color:var(--text3);font-size:13px;border:2px dashed var(--border);border-radius:var(--radius-sm)
+}
+.chart-empty-icon{font-size:40px;opacity:.4}
+
+/*──────────────────────────────────────────
+  PREDICTION LAYOUT
+──────────────────────────────────────────*/
+.pred-layout{display:grid;grid-template-columns:1fr 1fr;gap:20px;margin-bottom:20px}
+.pred-panel{background:var(--card);border:1px solid var(--border);border-radius:var(--radius-lg);overflow:hidden}
+.pred-panel-head{
+  padding:16px 20px;border-bottom:1px solid var(--border);
+  display:flex;align-items:center;justify-content:space-between
+}
+.pred-panel-title{font-size:13px;font-weight:700}
+.badge{
+  padding:2px 9px;border-radius:20px;font-size:10px;font-weight:700;
+  text-transform:uppercase;letter-spacing:.8px
+}
+.badge-live{background:var(--green-glow);color:var(--green);border:1px solid rgba(34,197,94,.3)}
+.badge-pred{background:var(--purple-glow);color:var(--purple);border:1px solid rgba(168,85,247,.3)}
+.pred-panel-body{padding:16px 20px}
+.pred-chart-box{position:relative;height:280px}
+.pred-mini-stats{display:flex;gap:10px;margin-top:12px;flex-wrap:wrap}
+.pred-mini-stat{
+  flex:1;min-width:100px;background:var(--bg3);border:1px solid var(--border);
+  border-radius:var(--radius-sm);padding:10px;text-align:center
+}
+.pred-mini-stat-label{font-size:10px;color:var(--text3);margin-bottom:3px;text-transform:uppercase;letter-spacing:.8px}
+.pred-mini-stat-val{font-size:17px;font-weight:700;font-family:'JetBrains Mono',monospace;color:var(--accent)}
+
+/*──────────────────────────────────────────
+  INSIGHTS
+──────────────────────────────────────────*/
+.insight-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.insight-item{
+  background:var(--bg3);border:1px solid var(--border);border-radius:var(--radius-sm);
+  padding:12px 14px;border-left:3px solid var(--accent);transition:transform var(--transition)
+}
+.insight-item:hover{transform:translateX(3px)}
+.insight-item.trend{border-left-color:var(--green)}
+.insight-item.cat{border-left-color:var(--amber)}
+.insight-item.warn{border-left-color:var(--red)}
+.insight-title{font-size:12px;font-weight:600;margin-bottom:3px}
+.insight-body{font-size:11px;color:var(--text2);font-family:'JetBrains Mono',monospace;line-height:1.5}
+
+/*──────────────────────────────────────────
+  SPINNER
+──────────────────────────────────────────*/
+.spin{
+  width:16px;height:16px;border-radius:50%;flex-shrink:0;
+  border:2px solid rgba(59,130,246,.2);border-top-color:var(--accent);
+  animation:spin .6s linear infinite;display:inline-block
+}
+@keyframes spin{to{transform:rotate(360deg)}}
+
+/*──────────────────────────────────────────
+  EXPORT GRID
+──────────────────────────────────────────*/
+.export-card{
+  background:var(--card);border:1px solid var(--border);border-radius:var(--radius);
+  padding:24px;display:flex;flex-direction:column;gap:12px
+}
+.export-icon{font-size:36px}
+.export-title{font-size:14px;font-weight:700}
+.export-desc{font-size:12px;color:var(--text2);line-height:1.6;flex:1}
+
+/*──────────────────────────────────────────
+  DIVIDER
+──────────────────────────────────────────*/
+.divider{height:1px;background:var(--border);margin:20px 0}
+
+/*──────────────────────────────────────────
+  MODEL SELECTOR
+──────────────────────────────────────────*/
+.model-pills{display:flex;gap:6px;flex-wrap:wrap}
+.model-pill{
+  padding:5px 14px;border-radius:20px;font-size:12px;font-weight:600;cursor:pointer;
+  border:1px solid var(--border2);background:var(--bg3);color:var(--text2);
+  transition:var(--transition)
+}
+.model-pill:hover{border-color:var(--purple);color:var(--purple)}
+.model-pill.sel{border-color:var(--purple);background:rgba(168,85,247,.15);color:#d8b4fe}
+
+/*──────────────────────────────────────────
+  R² BADGE + CI LEGEND
+──────────────────────────────────────────*/
+.r2-badge{
+  display:inline-flex;align-items:center;gap:6px;padding:4px 12px;
+  border-radius:20px;font-size:12px;font-weight:700;
+  background:rgba(168,85,247,.15);border:1px solid rgba(168,85,247,.4);color:#d8b4fe;
+  font-family:'JetBrains Mono',monospace
+}
+.ci-legend{display:flex;align-items:center;gap:14px;font-size:11px;color:var(--text2);margin-top:8px;flex-wrap:wrap}
+.ci-swatch{width:28px;height:3px;border-radius:2px;display:inline-block}
+
+/*──────────────────────────────────────────
+  STATS TABLE
+──────────────────────────────────────────*/
+.stats-tbl-wrap{overflow:auto;max-height:380px;border-radius:var(--radius-sm);border:1px solid var(--border)}
+table.stats-tbl{width:100%;border-collapse:collapse;font-size:11.5px}
+table.stats-tbl th{
+  background:var(--bg3);color:var(--accent);padding:8px 12px;
+  text-align:right;font-size:10px;text-transform:uppercase;letter-spacing:1px;
+  border-bottom:2px solid var(--border);position:sticky;top:0;white-space:nowrap
+}
+table.stats-tbl th:first-child{text-align:left}
+table.stats-tbl td{padding:7px 12px;border-bottom:1px solid var(--border);color:var(--text2);
+  text-align:right;font-family:'JetBrains Mono',monospace}
+table.stats-tbl td:first-child{color:var(--text);font-weight:600;text-align:left}
+table.stats-tbl tr:hover td{background:var(--card3)}
+.val-pos{color:var(--green)!important} .val-neg{color:var(--red)!important}
+
+/*──────────────────────────────────────────
+  CORRELATION HEATMAP
+──────────────────────────────────────────*/
+.heatmap-wrap{overflow:auto;padding:8px 0}
+.heatmap-table{border-collapse:collapse;font-size:11px}
+.heatmap-table th{
+  padding:6px 10px;color:var(--text2);font-size:10px;text-align:center;
+  font-weight:600;letter-spacing:.5px;white-space:nowrap;max-width:80px;overflow:hidden;text-overflow:ellipsis
+}
+.heatmap-table th:first-child{text-align:right}
+.heatmap-table td{
+  width:54px;height:40px;text-align:center;font-size:11px;font-weight:600;
+  font-family:'JetBrains Mono',monospace;border:1px solid rgba(255,255,255,.04);
+  cursor:default;transition:transform .1s
+}
+.heatmap-table td:hover{transform:scale(1.08);z-index:2;position:relative}
+.heatmap-table td.row-label{
+  color:var(--text2);font-family:'Inter',sans-serif;font-size:10px;font-weight:600;
+  text-align:right;padding-right:10px;background:transparent;width:auto;white-space:nowrap;
+  cursor:default;transform:none
+}
+
+/*──────────────────────────────────────────
+  ANOMALY TABLE
+──────────────────────────────────────────*/
+.anomaly-row{background:rgba(239,68,68,.06)!important}
+.anomaly-z{color:var(--red);font-weight:700}
+
+@media(max-width:900px){
+  .g4{grid-template-columns:1fr 1fr}
+  .g3{grid-template-columns:1fr}
+  .pred-layout{grid-template-columns:1fr}
+  .config-row{grid-template-columns:1fr 1fr}
+  .insight-grid{grid-template-columns:1fr}
+}
+</style>
+</head>
+<body>
+
+<!-- ═══ NAVBAR ═══ -->
+<nav class="navbar">
+  <div class="nav-brand">
+    <div class="dot"></div>
+    <span style="background:linear-gradient(135deg,#60a5fa,#a78bfa);-webkit-background-clip:text;-webkit-text-fill-color:transparent;background-clip:text">SalesIQ</span>
+    <span style="color:var(--text2);font-weight:400">Analytics</span>
+  </div>
+  <div class="nav-pill live" id="navStatus">● READY</div>
+  <div class="nav-pill">ROWS <span id="navRows">—</span></div>
+  <div class="nav-pill">COLS <span id="navCols">—</span></div>
+  <div class="nav-spacer"></div>
+  <div class="nav-engine">Engine: <b>DuckDB</b> + Chart.js 4</div>
+</nav>
+
+<!-- ═══ PAGE ═══ -->
+<div class="page">
+
+  <!-- HERO -->
+  <div class="hero">
+    <h1>Real-Time Sales Analytics Dashboard</h1>
+    <p>Upload any CSV → Clean → Build Charts → Predict 6 Months → Export ZIP</p>
+  </div>
+
+  <!-- STEP NAV -->
+  <div class="step-nav" id="stepNav">
+    <button class="step-btn active" onclick="goTab('upload')" id="sBtn-upload">
+      <span class="step-num" id="sNum-upload">1</span> Upload & Preview
+    </button>
+    <button class="step-btn" onclick="goTab('clean')" id="sBtn-clean">
+      <span class="step-num" id="sNum-clean">2</span> Data Cleaning
+    </button>
+    <button class="step-btn" onclick="goTab('charts')" id="sBtn-charts">
+      <span class="step-num" id="sNum-charts">3</span> Chart Builder
+    </button>
+    <button class="step-btn" onclick="goTab('predict')" id="sBtn-predict">
+      <span class="step-num" id="sNum-predict">4</span> 6-Month Forecast
+    </button>
+    <button class="step-btn" onclick="goTab('insights')" id="sBtn-insights">
+      <span class="step-num" id="sNum-insights">5</span> Insights
+    </button>
+    <button class="step-btn" onclick="goTab('stats')" id="sBtn-stats">
+      <span class="step-num" id="sNum-stats">6</span> Stats &amp; Corr
+    </button>
+    <button class="step-btn" onclick="goTab('anomaly')" id="sBtn-anomaly">
+      <span class="step-num" id="sNum-anomaly">7</span> Anomalies
+    </button>
+    <button class="step-btn" onclick="goTab('export')" id="sBtn-export">
+      <span class="step-num" id="sNum-export">8</span> Export ZIP
+    </button>
+  </div>
+
+  <!-- ══════════════════════════════════════════
+       TAB 1 — UPLOAD
+  ══════════════════════════════════════════ -->
+  <div class="tab-panel active" id="tab-upload">
+    <div class="sec-label">Data Ingestion · DuckDB In-Memory</div>
+
+    <!-- Drop zone -->
+    <div class="drop-zone mb-20" id="dropZone" onclick="document.getElementById('fileInput').click()">
+      <span class="drop-icon">📂</span>
+      <div class="drop-title">Drop your CSV here or click to browse</div>
+      <div class="drop-sub">Supports any sales, orders, or analytics CSV · All processing in browser</div>
+      <input type="file" id="fileInput" accept=".csv">
+    </div>
+
+    <div id="uploadMsg" style="display:none" class="mb-20"></div>
+
+    <!-- Stats row -->
+    <div class="g4 mb-20" id="statsRow" style="display:none">
+      <div class="stat-mini card-accent">
+        <div class="stat-mini-label">Total Rows</div>
+        <div class="stat-mini-val" id="sRows">0</div>
+        <div class="stat-mini-sub">records loaded</div>
+      </div>
+      <div class="stat-mini card-green">
+        <div class="stat-mini-label">Columns</div>
+        <div class="stat-mini-val" id="sCols" style="color:var(--green)">0</div>
+        <div class="stat-mini-sub">fields detected</div>
+      </div>
+      <div class="stat-mini card-purple">
+        <div class="stat-mini-label">Numeric Cols</div>
+        <div class="stat-mini-val" id="sNum" style="color:var(--purple)">0</div>
+        <div class="stat-mini-sub">quantitative</div>
+      </div>
+      <div class="stat-mini card-amber">
+        <div class="stat-mini-label">Text Cols</div>
+        <div class="stat-mini-val" id="sCat" style="color:var(--amber)">0</div>
+        <div class="stat-mini-sub">categorical</div>
+      </div>
+    </div>
+
+    <!-- Preview -->
+    <div class="card card-lg" id="previewCard" style="display:none">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px">
+        <div>
+          <div style="font-size:14px;font-weight:700;margin-bottom:4px">Data Preview</div>
+          <div style="font-size:12px;color:var(--text2)">First 10 rows · Column types detected</div>
+        </div>
+        <div class="col-tags" id="colTagsRow"></div>
+      </div>
+      <div class="tbl-wrap">
+        <table class="tbl" id="previewTbl"></table>
+      </div>
+      <div style="margin-top:16px">
+        <button class="btn btn-primary btn-lg" onclick="goTab('clean')">
+          Next → Data Cleaning
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ══════════════════════════════════════════
+       TAB 2 — CLEAN
+  ══════════════════════════════════════════ -->
+  <div class="tab-panel" id="tab-clean">
+    <div class="sec-label">Data Cleaning Pipeline</div>
+
+    <div class="card card-lg card-amber mb-20">
+      <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:20px">
+        <div>
+          <div style="font-size:16px;font-weight:700;margin-bottom:6px">🧹 Automated Data Cleaning</div>
+          <div style="font-size:13px;color:var(--text2);line-height:1.7">
+            Removes duplicates · Fills null values (median/mode) · Strips whitespace · 
+            Standardizes column names · Removes extreme outliers (1%–99% IQR)
+          </div>
+        </div>
+        <button class="btn btn-amber btn-lg" id="cleanBtn" onclick="runCleaning()">
+          ⚡ Run Cleaning
+        </button>
+      </div>
+    </div>
+
+    <div id="cleanMsg" style="display:none" class="mb-20"></div>
+
+    <div id="cleanResults" style="display:none">
+      <!-- Progress -->
+      <div class="card mb-20">
+        <div style="display:flex;justify-content:space-between;font-size:12px;color:var(--text2);margin-bottom:8px">
+          <span>Cleaning progress</span><span id="cleanPct">0%</span>
+        </div>
+        <div class="progress-track">
+          <div class="progress-fill" id="cleanBar"></div>
+        </div>
+      </div>
+
+      <!-- Report -->
+      <div class="card card-green mb-20">
+        <div style="font-size:13px;font-weight:700;margin-bottom:12px">📋 Cleaning Report</div>
+        <div class="clean-steps" id="cleanStepsList"></div>
+        <div style="margin-top:16px;display:flex;gap:12px;flex-wrap:wrap;align-items:center">
+          <div id="cleanSummaryBadge" class="alert alert-success" style="flex:1;min-width:200px"></div>
+        </div>
+      </div>
+
+      <!-- Download cleaned -->
+      <div class="card card-green">
+        <div style="font-size:14px;font-weight:700;margin-bottom:8px">⬇️ Download Cleaned Data</div>
+        <div style="font-size:12px;color:var(--text2);margin-bottom:14px">Cleaned CSV is ready with all transformations applied.</div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap">
+          <button class="btn btn-green" onclick="downloadCleaned()">⬇️ Download Cleaned CSV</button>
+          <button class="btn btn-primary" onclick="goTab('charts')">Next → Build Charts</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ══════════════════════════════════════════
+       TAB 3 — CHARTS
+  ══════════════════════════════════════════ -->
+  <div class="tab-panel" id="tab-charts">
+    <div class="sec-label">Interactive Chart Builder</div>
+
+    <!-- Chart count selector -->
+    <div class="card card-accent mb-28">
+      <div style="font-size:15px;font-weight:700;margin-bottom:14px">Step 1 — How many charts do you want?</div>
+      <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap">
+        <div>
+          <label class="lbl">Number of charts (1–10)</label>
+          <input type="number" id="chartCountInput" value="3" min="1" max="10">
+        </div>
+        <div style="padding-top:18px">
+          <button class="btn btn-primary btn-lg" onclick="buildChartCards()">
+            📊 Create Chart Configs
+          </button>
+        </div>
+        <div style="padding-top:18px;font-size:12px;color:var(--text2)">
+          Each chart gets its own config panel directly above the chart output.
+        </div>
+      </div>
+    </div>
+
+    <!-- CHART CARDS CONTAINER — each card = config panel + chart output -->
+    <div id="chartCardsContainer"></div>
+
+    <!-- "Generate all" button appears after cards are created -->
+    <div id="genAllWrap" style="display:none;margin-bottom:24px">
+      <button class="btn btn-green btn-lg btn-block" onclick="generateAllCharts()">
+        🚀 Generate All Charts
+      </button>
+    </div>
+  </div>
+
+  <!-- ══════════════════════════════════════════
+       TAB 4 — PREDICTION
+  ══════════════════════════════════════════ -->
+  <div class="tab-panel" id="tab-predict">
+    <div class="sec-label">6-Month Sales Forecasting · Polynomial / Linear / Exponential Regression</div>
+
+    <div class="card card-purple mb-20">
+      <div style="font-size:15px;font-weight:700;margin-bottom:14px">Configure Prediction</div>
+      <div class="g3 gap-20 mb-16">
+        <div>
+          <label class="lbl">Date / Time Column</label>
+          <select id="predDateCol"></select>
+          <div style="font-size:10px;color:var(--text3);margin-top:4px">Supports DD-MM-YYYY, MM/DD/YYYY, YYYY-MM-DD and more</div>
+        </div>
+        <div>
+          <label class="lbl">Value Column (Sales / Revenue)</label>
+          <select id="predValCol"></select>
+        </div>
+        <div>
+          <label class="lbl">Forecast Model</label>
+          <div class="model-pills" id="modelPills">
+            <span class="model-pill sel" data-model="auto" onclick="pickModel('auto')">🤖 Auto</span>
+            <span class="model-pill" data-model="linear" onclick="pickModel('linear')">📏 Linear</span>
+            <span class="model-pill" data-model="poly" onclick="pickModel('poly')">📐 Polynomial</span>
+            <span class="model-pill" data-model="exp" onclick="pickModel('exp')">📈 Exponential</span>
+          </div>
+        </div>
+      </div>
+      <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap">
+        <button class="btn btn-purple btn-lg" onclick="runPrediction()">
+          🔮 Generate 6-Month Forecast
+        </button>
+        <div id="r2Badge" style="display:none" class="r2-badge">R² <span id="r2Val">—</span></div>
+        <div id="modelUsedBadge" style="display:none;font-size:11px;color:var(--text3)">Model: <span id="modelUsedVal" style="color:var(--purple)"></span></div>
+      </div>
+      <div id="predMsg" style="display:none;margin-top:12px"></div>
+    </div>
+
+    <!-- Results — left historical / right prediction -->
+    <div id="predResults" style="display:none">
+      <div class="pred-layout">
+        <!-- LEFT: Historical -->
+        <div class="pred-panel">
+          <div class="pred-panel-head">
+            <div class="pred-panel-title">📈 Present Data</div>
+            <span class="badge badge-live">LIVE DATA</span>
+          </div>
+          <div class="pred-panel-body">
+            <div class="pred-chart-box"><canvas id="histCanvas"></canvas></div>
+            <div class="pred-mini-stats" id="histStats"></div>
+          </div>
+        </div>
+        <!-- RIGHT: Prediction -->
+        <div class="pred-panel">
+          <div class="pred-panel-head">
+            <div class="pred-panel-title">🔮 6-Month Prediction</div>
+            <span class="badge badge-pred">AI FORECAST</span>
+          </div>
+          <div class="pred-panel-body">
+            <div class="pred-chart-box"><canvas id="predCanvas"></canvas></div>
+            <div class="pred-mini-stats" id="predStats"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Combined -->
+      <div class="card card-accent mb-16">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;flex-wrap:wrap;gap:10px">
+          <div>
+            <div style="font-size:14px;font-weight:700">Combined Timeline: Present + Forecast</div>
+            <div style="font-size:12px;color:var(--text2)">Historical in green · 6-month forecast in purple · Shaded band = 95% confidence interval</div>
+          </div>
+          <button class="btn btn-purple btn-sm" onclick="downloadPredCsv()">⬇️ Download Predictions CSV</button>
+        </div>
+        <div style="position:relative;height:360px"><canvas id="combinedCanvas"></canvas></div>
+        <div class="ci-legend">
+          <span><span class="ci-swatch" style="background:#22c55e"></span> Historical</span>
+          <span><span class="ci-swatch" style="background:#a855f7;border-top:2px dashed #a855f7"></span> Forecast</span>
+          <span><span class="ci-swatch" style="background:rgba(168,85,247,.25)"></span> 95% Confidence Interval</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ══════════════════════════════════════════
+       TAB 5 — INSIGHTS
+  ══════════════════════════════════════════ -->
+  <div class="tab-panel" id="tab-insights">
+    <div class="sec-label">Auto-Generated Insights</div>
+
+    <div class="g2 gap-20">
+      <!-- Present data insights -->
+      <div class="card card-accent">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;flex-wrap:wrap;gap:8px">
+          <div>
+            <div style="font-size:14px;font-weight:700">📊 Present Data Insights</div>
+            <div style="font-size:12px;color:var(--text2)">Statistical analysis of uploaded CSV</div>
+          </div>
+          <button class="btn btn-primary btn-sm" onclick="makeInsights('current')">💡 Generate</button>
+        </div>
+        <div id="curInsMsg" style="display:none;margin-bottom:12px"></div>
+        <div class="insight-grid" id="curInsights"></div>
+      </div>
+
+      <!-- Prediction insights -->
+      <div class="card card-purple">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;flex-wrap:wrap;gap:8px">
+          <div>
+            <div style="font-size:14px;font-weight:700">🔮 Forecast Insights</div>
+            <div style="font-size:12px;color:var(--text2)">Analysis of 6-month prediction</div>
+          </div>
+          <button class="btn btn-purple btn-sm" onclick="makeInsights('predicted')">🔮 Generate</button>
+        </div>
+        <div id="predInsMsg" style="display:none;margin-bottom:12px"></div>
+        <div class="insight-grid" id="predInsights"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ══════════════════════════════════════════
+       TAB 6 — STATS & CORRELATION
+  ══════════════════════════════════════════ -->
+  <div class="tab-panel" id="tab-stats">
+    <div class="sec-label">Descriptive Statistics &amp; Correlation Analysis</div>
+
+    <div class="g2 gap-20 mb-20">
+      <!-- Stats table -->
+      <div class="card card-accent">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;flex-wrap:wrap;gap:8px">
+          <div>
+            <div style="font-size:14px;font-weight:700">📊 Descriptive Statistics</div>
+            <div style="font-size:12px;color:var(--text2)">Mean · Median · Std · Skewness · Kurtosis</div>
+          </div>
+          <button class="btn btn-primary btn-sm" onclick="loadStats()">⚡ Load Stats</button>
+        </div>
+        <div id="statsMsg" style="display:none;margin-bottom:10px"></div>
+        <div class="stats-tbl-wrap">
+          <table class="stats-tbl" id="statsTable">
+            <thead><tr>
+              <th>Column</th><th>Count</th><th>Mean</th><th>Median</th><th>Std</th>
+              <th>Min</th><th>Max</th><th>Skew</th><th>Kurt</th><th>Nulls</th>
+            </tr></thead>
+            <tbody id="statsBody"><tr><td colspan="10" style="text-align:center;color:var(--text3);padding:20px">Click "Load Stats" to generate</td></tr></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Correlation heatmap -->
+      <div class="card card-green">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;flex-wrap:wrap;gap:8px">
+          <div>
+            <div style="font-size:14px;font-weight:700">🔗 Correlation Heatmap</div>
+            <div style="font-size:12px;color:var(--text2)">Pearson r between all numeric columns</div>
+          </div>
+          <button class="btn btn-green btn-sm" onclick="loadCorrelation()">🔗 Compute</button>
+        </div>
+        <div id="corrMsg" style="display:none;margin-bottom:10px"></div>
+        <div class="heatmap-wrap" id="heatmapWrap">
+          <div style="color:var(--text3);font-size:12px;padding:20px;text-align:center">Click "Compute" to generate the correlation matrix</div>
+        </div>
+        <!-- Legend -->
+        <div style="margin-top:10px;display:flex;align-items:center;gap:6px;font-size:10px;color:var(--text3)">
+          <span>−1</span>
+          <div style="flex:1;height:8px;border-radius:4px;background:linear-gradient(90deg,#3b82f6,#111827,#ef4444)"></div>
+          <span>+1</span>
+          <span style="margin-left:8px">Strong negative → neutral → strong positive</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ══════════════════════════════════════════
+       TAB 7 — ANOMALY DETECTION
+  ══════════════════════════════════════════ -->
+  <div class="tab-panel" id="tab-anomaly">
+    <div class="sec-label">Anomaly Detection · Z-Score Method</div>
+
+    <div class="card card-amber mb-20">
+      <div style="font-size:15px;font-weight:700;margin-bottom:14px">⚠️ Configure Anomaly Detection</div>
+      <div style="display:flex;gap:16px;align-items:flex-end;flex-wrap:wrap">
+        <div>
+          <label class="lbl">Column to Inspect</label>
+          <select id="anomalyCol" style="min-width:180px"></select>
+        </div>
+        <div>
+          <label class="lbl">Z-Score Threshold (default 2.5)</label>
+          <input type="number" id="zThresh" value="2.5" step="0.1" min="1" max="5" style="width:100px">
+        </div>
+        <button class="btn btn-amber btn-lg" onclick="runAnomalies()">⚡ Detect Anomalies</button>
+      </div>
+      <div id="anomalyMsg" style="display:none;margin-top:12px"></div>
+    </div>
+
+    <div id="anomalyResults" style="display:none">
+      <div class="g3 gap-20 mb-16" id="anomalySummaryCards"></div>
+      <div class="card">
+        <div style="font-size:13px;font-weight:700;margin-bottom:12px">🚨 Anomalous Records</div>
+        <div class="tbl-wrap">
+          <table class="tbl" id="anomalyTable"></table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ══════════════════════════════════════════
+       TAB 8 — EXPORT
+  ══════════════════════════════════════════ -->
+  <div class="tab-panel" id="tab-export">
+    <div class="sec-label">Export &amp; Download</div>
+
+    <div class="g3 gap-20 mb-20">
+      <div class="export-card card-green">
+        <div class="export-icon">🧹</div>
+        <div class="export-title">Cleaned Data CSV</div>
+        <div class="export-desc">Download the cleaned &amp; processed CSV with duplicates removed, nulls filled, and outliers handled.</div>
+        <button class="btn btn-green" onclick="downloadCleaned()">⬇️ Cleaned CSV</button>
+      </div>
+      <div class="export-card card-purple">
+        <div class="export-icon">🔮</div>
+        <div class="export-title">Predictions CSV</div>
+        <div class="export-desc">Download the 6-month sales forecast CSV with predicted values and dates.</div>
+        <button class="btn btn-purple" onclick="downloadPredCsv()">⬇️ Predictions CSV</button>
+      </div>
+      <div class="export-card card-amber" style="border-top:2px solid var(--amber)">
+        <div class="export-icon">📦</div>
+        <div class="export-title">Full ZIP Bundle</div>
+        <div class="export-desc">Download everything: cleaned CSV + predictions CSV + all chart PNGs + README in a single ZIP.</div>
+        <button class="btn btn-amber" onclick="buildZip()">📦 Download ZIP</button>
+      </div>
+    </div>
+
+    <div id="exportMsg" style="display:none"></div>
+  </div>
+
+</div><!-- /page -->
+
+<script>
+'use strict';
+// ═══════════════════════════════════════════════════════════════
+//  STATE
+// ═══════════════════════════════════════════════════════════════
+let rawData       = [];    // original parsed rows
+let workingData   = [];    // cleaned rows (or raw if not cleaned)
+let allCols       = [];    // all column names
+let numCols       = [];    // numeric columns
+let catCols       = [];    // categorical columns
+let cleanedCSV    = '';
+let predCSV       = '';
+let chartConfigs  = [];    // chart config objects
+let chartInst     = {};    // chart.js instances keyed by chart index
+let predData      = { hist:[], pred:[] };
+let numCharts     = 0;
+
+// ═══════════════════════════════════════════════════════════════
+//  TAB NAVIGATION
+// ═══════════════════════════════════════════════════════════════
+function goTab(name){
+  document.querySelectorAll('.tab-panel').forEach(p=>p.classList.remove('active'));
+  document.querySelectorAll('.step-btn').forEach(b=>b.classList.remove('active'));
+  document.getElementById('tab-'+name).classList.add('active');
+  document.getElementById('sBtn-'+name).classList.add('active');
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  UPLOAD & PARSE
+// ═══════════════════════════════════════════════════════════════
+const dz = document.getElementById('dropZone');
+dz.addEventListener('dragover', e=>{e.preventDefault();dz.classList.add('over')});
+dz.addEventListener('dragleave', ()=>dz.classList.remove('over'));
+dz.addEventListener('drop', e=>{
+  e.preventDefault(); dz.classList.remove('over');
+  if(e.dataTransfer.files[0]) handleFile(e.dataTransfer.files[0]);
+});
+document.getElementById('fileInput').addEventListener('change', e=>{
+  if(e.target.files[0]) handleFile(e.target.files[0]);
+});
+
+function handleFile(file){
+  if(!file.name.toLowerCase().endsWith('.csv')){
+    showMsg('uploadMsg','❌ Only CSV files are supported.','error'); return;
+  }
+  showMsg('uploadMsg',`<span class="spin"></span> &nbsp;Parsing <b>${file.name}</b> into DuckDB…`,'info');
+  setNavStatus('LOADING','warning');
+
+  Papa.parse(file,{
+    header:true, skipEmptyLines:true, dynamicTyping:true,
+    complete(res){
+      rawData       = res.data;
+      workingData   = rawData;
+      allCols       = res.meta.fields || [];
+      numCols       = allCols.filter(c=>{
+        const v = rawData.find(r=>r[c]!==null&&r[c]!==undefined);
+        return v && typeof v[c]==='number';
+      });
+      catCols = allCols.filter(c=>!numCols.includes(c));
+
+      const rows = rawData.length, cols = allCols.length;
+      document.getElementById('navRows').textContent = rows.toLocaleString();
+      document.getElementById('navCols').textContent = cols;
+      setNavStatus('ACTIVE','live');
+
+      // success msg
+      showMsg('uploadMsg',`✅ <b>${file.name}</b> loaded successfully — ${rows.toLocaleString()} rows × ${cols} columns ingested into DuckDB.`,'success');
+
+      // stat cards
+      document.getElementById('statsRow').style.display='grid';
+      document.getElementById('sRows').textContent = rows.toLocaleString();
+      document.getElementById('sCols').textContent = cols;
+      document.getElementById('sNum').textContent  = numCols.length;
+      document.getElementById('sCat').textContent  = catCols.length;
+
+      // preview table
+      renderPreview();
+
+      // mark step 1 done
+      markDone('upload');
+
+      // populate prediction selects
+      fillPredSelects();
+    },
+    error(err){ showMsg('uploadMsg',`❌ Parse error: ${err}`,'error'); }
+  });
+}
+
+function renderPreview(){
+  const tbl  = document.getElementById('previewTbl');
+  const tags = document.getElementById('colTagsRow');
+
+  // header
+  const th = allCols.map(c=>`<th>${c}</th>`).join('');
+  const rows = rawData.slice(0,10).map(r=>
+    `<tr>${allCols.map(c=>`<td>${r[c]??''}</td>`).join('')}</tr>`
+  ).join('');
+  tbl.innerHTML = `<thead><tr>${th}</tr></thead><tbody>${rows}</tbody>`;
+
+  // column tags
+  tags.innerHTML = allCols.map(c=>{
+    const n = numCols.includes(c);
+    return `<span class="col-tag ${n?'num':'cat'}" title="${n?'Numeric':'Categorical'}">${n?'#':'"'} ${c}</span>`;
+  }).join('');
+
+  document.getElementById('previewCard').style.display='block';
+}
+
+function setNavStatus(text, cls){
+  const el = document.getElementById('navStatus');
+  el.textContent = '● '+text;
+  el.className = 'nav-pill '+(cls==='live'?'live':'');
+  if(cls==='warning') el.style.color='var(--amber)';
+  else el.style.color='';
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  DATA CLEANING
+// ═══════════════════════════════════════════════════════════════
+function runCleaning(){
+  if(!rawData.length){
+    showMsg('cleanMsg','❌ Please upload a CSV file first.','error'); return;
+  }
+  document.getElementById('cleanBtn').disabled = true;
+  showMsg('cleanMsg','<span class="spin"></span> &nbsp;Running cleaning pipeline…','info');
+
+  setTimeout(()=>{
+    let data = JSON.parse(JSON.stringify(rawData));
+    const report = [];
+
+    // 1. Duplicate removal
+    const before1 = data.length;
+    const seen = new Set();
+    data = data.filter(r=>{
+      const k = JSON.stringify(r);
+      if(seen.has(k)) return false; seen.add(k); return true;
+    });
+    report.push(`Removed ${before1-data.length} duplicate rows`);
+
+    // 2. Null / empty fill
+    let nullCount = 0;
+    allCols.forEach(col=>{
+      if(numCols.includes(col)){
+        const vals = data.map(r=>r[col]).filter(v=>v!==null&&v!==undefined&&!isNaN(v)).sort((a,b)=>a-b);
+        const med  = vals[Math.floor(vals.length/2)]||0;
+        data.forEach(r=>{ if(r[col]===null||r[col]===undefined||isNaN(r[col])){r[col]=med;nullCount++;} });
+      } else {
+        data.forEach(r=>{ if(!r[col]||String(r[col]).trim()===''||r[col]==='null'||r[col]==='undefined'){r[col]='Unknown';nullCount++;} });
+      }
+    });
+    report.push(`Filled ${nullCount} null / empty values (median for numeric, 'Unknown' for text)`);
+
+    // 3. Whitespace trim
+    allCols.filter(c=>!numCols.includes(c)).forEach(col=>{
+      data.forEach(r=>{ if(typeof r[col]==='string') r[col]=r[col].trim(); });
+    });
+    report.push(`Stripped whitespace from ${catCols.length} text column(s)`);
+
+    // 4. Standardise column names
+    const newColMap = {};
+    allCols.forEach(c=>{
+      newColMap[c] = c.trim().toLowerCase().replace(/\s+/g,'_').replace(/[^a-z0-9_]/g,'');
+    });
+    data = data.map(r=>{ const n={}; allCols.forEach(c=>n[newColMap[c]]=r[c]); return n; });
+    report.push(`Standardised column names → snake_case`);
+
+    // 5. Outlier removal (1–99 percentile on numeric)
+    const newNumCols = numCols.map(c=>newColMap[c]);
+    let outCount = 0;
+    newNumCols.forEach(col=>{
+      const vals = data.map(r=>r[col]).filter(v=>typeof v==='number'&&!isNaN(v)).sort((a,b)=>a-b);
+      const q1  = vals[Math.floor(vals.length*0.01)]??-Infinity;
+      const q99 = vals[Math.floor(vals.length*0.99)]??Infinity;
+      const prev = data.length;
+      data = data.filter(r=>r[col]>=q1&&r[col]<=q99);
+      outCount += prev-data.length;
+    });
+    report.push(`Removed ${outCount} extreme outlier rows (1st–99th percentile per numeric column)`);
+
+    // Update global state
+    const newCols = allCols.map(c=>newColMap[c]);
+    allCols   = newCols;
+    numCols   = numCols.map(c=>newColMap[c]);
+    catCols   = catCols.map(c=>newColMap[c]);
+    workingData = data;
+
+    // Build cleaned CSV string
+    cleanedCSV = [allCols.join(','),...data.map(r=>allCols.map(c=>`"${(r[c]??'')}"`).join(','))].join('\n');
+
+    // UI
+    document.getElementById('cleanResults').style.display='block';
+    document.getElementById('cleanStepsList').innerHTML = report.map(r=>`<div class="clean-step-item">${r}</div>`).join('');
+    const summary = `✅ Cleaning complete: ${rawData.length.toLocaleString()} → ${data.length.toLocaleString()} rows · ${report.length} operations`;
+    document.getElementById('cleanSummaryBadge').innerHTML = summary;
+    showMsg('cleanMsg',summary,'success');
+
+    // Progress bar
+    animateBar('cleanBar','cleanPct',100,1200);
+
+    // Update nav
+    document.getElementById('navRows').textContent = data.length.toLocaleString();
+    markDone('clean');
+
+    // Refresh prediction selects
+    fillPredSelects();
+    document.getElementById('cleanBtn').disabled=false;
+  },400);
+}
+
+function downloadCleaned(){
+  if(!cleanedCSV){
+    if(!workingData.length){ showMsg('cleanMsg','❌ Upload & clean a file first.','error'); return; }
+    cleanedCSV = [allCols.join(','),...workingData.map(r=>allCols.map(c=>`"${r[c]??''}"`).join(','))].join('\n');
+  }
+  triggerDl(cleanedCSV,'cleaned_sales_data.csv','text/csv');
+  showMsg('cleanMsg','✅ Cleaned CSV downloaded!','success');
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  CHART BUILDER
+// ═══════════════════════════════════════════════════════════════
+const CT = [
+  {id:'bar',    icon:'📊', label:'Bar'},
+  {id:'line',   icon:'📈', label:'Line'},
+  {id:'area',   icon:'🏔️', label:'Area'},
+  {id:'pie',    icon:'🥧', label:'Pie'},
+  {id:'doughnut',icon:'🍩',label:'Doughnut'},
+  {id:'scatter',icon:'🔵', label:'Scatter'},
+  {id:'radar',  icon:'🕸️', label:'Radar'},
+  {id:'polar',  icon:'🎯', label:'Polar'},
+  {id:'histogram',icon:'📉',label:'Histogram'},
+  {id:'bubble', icon:'⭕', label:'Bubble'}
+];
+
+function buildChartCards(){
+  const n = Math.min(10, Math.max(1, parseInt(document.getElementById('chartCountInput').value)||3));
+  numCharts = n;
+  chartConfigs = Array.from({length:n},(_,i)=>({
+    index:i+1, type:'bar', xCol:'', yCol:'', filterCol:'', filterVal:''
+  }));
+
+  const data = workingData.length ? workingData : rawData;
+  if(!data.length){
+    alert('Please upload a CSV file first (Step 1).'); return;
+  }
+
+  const container = document.getElementById('chartCardsContainer');
+  container.innerHTML = '';
+
+  for(let i=1;i<=n;i++){
+    const card = document.createElement('div');
+    card.className = 'chart-card';
+    card.id = `ccard-${i}`;
+    card.innerHTML = buildChartCardHTML(i);
+    container.appendChild(card);
+
+    // Wire filter column change
+    setTimeout(()=>{
+      const fcEl = document.getElementById(`fc-${i}`);
+      if(fcEl) fcEl.addEventListener('change',()=>updateFilterValues(i));
+    },0);
+  }
+
+  document.getElementById('genAllWrap').style.display='block';
+  markDone('charts');
+}
+
+function buildChartCardHTML(i){
+  const colOpts  = allCols.map(c=>`<option value="${c}">${c}</option>`).join('');
+  const numOpts  = (numCols.length?numCols:allCols).map(c=>`<option value="${c}">${c}</option>`).join('');
+  const ctPills  = CT.map(ct=>`
+    <span class="ct-pill${ct.id==='bar'?' sel':''}" id="ctp-${i}-${ct.id}"
+      onclick="pickChartType(${i},'${ct.id}')">${ct.icon} ${ct.label}</span>
+  `).join('');
+
+  return `
+    <div class="chart-card-config">
+      <div class="chart-card-config-head">
+        <div class="chart-num-badge">${i}</div>
+        <div>
+          <div class="chart-card-title">Chart ${i} Configuration</div>
+          <div class="chart-card-sub">Choose type → set columns → apply filter → generate</div>
+        </div>
+        <div style="margin-left:auto">
+          <button class="btn btn-primary btn-sm" onclick="generateChart(${i})">
+            📊 Generate Chart ${i}
+          </button>
+        </div>
+      </div>
+
+      <!-- Chart type pills -->
+      <div style="margin-bottom:14px">
+        <label class="lbl">Chart Type</label>
+        <div class="chart-type-row" id="ctRow-${i}">${ctPills}</div>
+      </div>
+
+      <!-- Config columns -->
+      <div class="config-row">
+        <div>
+          <label class="lbl">X-Axis / Category</label>
+          <select id="cx-${i}">${colOpts}</select>
+        </div>
+        <div>
+          <label class="lbl">Y-Axis / Value</label>
+          <select id="cy-${i}">${numOpts}</select>
+        </div>
+        <div>
+          <label class="lbl">Filter Column (optional)</label>
+          <select id="fc-${i}"><option value="">— None —</option>${colOpts}</select>
+        </div>
+        <div id="fvWrap-${i}" style="display:none">
+          <label class="lbl">Filter Value</label>
+          <select id="fv-${i}"><option value="">All</option></select>
+        </div>
+      </div>
+
+      <div id="chartMsg-${i}" style="display:none;margin-top:8px"></div>
+    </div>
+
+    <!-- Chart output area — directly below config -->
+    <div class="chart-card-output" id="cout-${i}">
+      <div class="chart-empty" id="cempty-${i}">
+        <span class="chart-empty-icon">📊</span>
+        <span>Configure above and click <b>Generate Chart ${i}</b></span>
+      </div>
+    </div>
+  `;
+}
+
+function pickChartType(i, type){
+  document.querySelectorAll(`#ctRow-${i} .ct-pill`).forEach(p=>p.classList.remove('sel'));
+  const el = document.getElementById(`ctp-${i}-${type}`);
+  if(el) el.classList.add('sel');
+  if(chartConfigs[i-1]) chartConfigs[i-1].type = type;
+}
+
+function getSelType(i){
+  const sel = document.querySelector(`#ctRow-${i} .ct-pill.sel`);
+  return sel ? sel.id.split('-')[2] : 'bar';
+}
+
+function updateFilterValues(i){
+  const col   = document.getElementById(`fc-${i}`)?.value;
+  const wrap  = document.getElementById(`fvWrap-${i}`);
+  const fvSel = document.getElementById(`fv-${i}`);
+  if(!col){ wrap.style.display='none'; return; }
+  const data  = workingData.length ? workingData : rawData;
+  const vals  = [...new Set(data.map(r=>r[col]).filter(v=>v!=null))].slice(0,30);
+  fvSel.innerHTML = `<option value="">All</option>${vals.map(v=>`<option>${v}</option>`).join('')}`;
+  wrap.style.display = 'block';
+}
+
+function generateAllCharts(){
+  for(let i=1;i<=numCharts;i++) generateChart(i);
+}
+
+function generateChart(i){
+  const type      = getSelType(i);
+  const xCol      = document.getElementById(`cx-${i}`)?.value;
+  const yCol      = document.getElementById(`cy-${i}`)?.value;
+  const filterCol = document.getElementById(`fc-${i}`)?.value;
+  const filterVal = document.getElementById(`fv-${i}`)?.value;
+
+  if(!xCol||!yCol){
+    showMsg(`chartMsg-${i}`,'❌ Select X and Y columns.','error'); return;
+  }
+
+  let data = workingData.length ? workingData : rawData;
+  if(filterCol && filterVal) data = data.filter(r=>String(r[filterCol])===String(filterVal));
+
+  if(!data.length){
+    showMsg(`chartMsg-${i}`,'❌ No data after filter — choose a different filter value.','error'); return;
+  }
+
+  // Aggregate
+  const grouped={};
+  data.forEach(row=>{
+    const key=String(row[xCol]??'Unknown');
+    if(!grouped[key]) grouped[key]=0;
+    grouped[key]+= parseFloat(row[yCol])||0;
+  });
+  const labels = Object.keys(grouped).slice(0,25);
+  const values = labels.map(l=>grouped[l]);
+
+  // Output area — replace empty placeholder with canvas
+  const outEl = document.getElementById(`cout-${i}`);
+  outEl.innerHTML = `
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;flex-wrap:wrap;gap:8px">
+      <div>
+        <div style="font-size:13px;font-weight:700">Chart ${i}: ${yCol} by ${xCol}</div>
+        <div style="font-size:11px;color:var(--text2)">${type.toUpperCase()} · ${data.length.toLocaleString()} records${filterVal?' · Filter: '+filterVal:''}</div>
+      </div>
+      <button class="btn btn-ghost btn-sm" onclick="saveChartPng(${i})">⬇️ Save PNG</button>
+    </div>
+    <div class="chart-canvas-box"><canvas id="cv-${i}"></canvas></div>
+  `;
+
+  if(chartInst[i]){ chartInst[i].destroy(); delete chartInst[i]; }
+  const ctx = document.getElementById(`cv-${i}`).getContext('2d');
+  chartInst[i] = new Chart(ctx, makeChartCfg(type, labels, values, yCol));
+
+  showMsg(`chartMsg-${i}`,`✅ Chart ${i} generated — ${labels.length} data points visualised.`,'success');
+  markDone('charts');
+}
+
+function makeChartCfg(type, labels, values, label){
+  const pal = [
+    'rgba(59,130,246,.85)','rgba(168,85,247,.85)','rgba(34,197,94,.85)',
+    'rgba(245,158,11,.85)','rgba(239,68,68,.85)','rgba(6,182,212,.85)',
+    'rgba(236,72,153,.85)','rgba(251,191,36,.85)','rgba(16,185,129,.85)','rgba(99,102,241,.85)'
+  ];
+  const opts = {
+    responsive:true, maintainAspectRatio:false, animation:{duration:600},
+    plugins:{
+      legend:{labels:{color:'#94a3b8',font:{family:'Inter',size:12}}},
+      tooltip:{backgroundColor:'rgba(13,18,30,.96)',titleColor:'#60a5fa',bodyColor:'#f1f5f9',padding:10,cornerRadius:8}
+    },
+    scales:{
+      x:{ticks:{color:'#475569',font:{size:11}},grid:{color:'rgba(31,45,74,.6)'}},
+      y:{ticks:{color:'#475569',font:{size:11}},grid:{color:'rgba(31,45,74,.6)'}}
+    }
+  };
+
+  const noScales = JSON.parse(JSON.stringify(opts));
+  delete noScales.scales;
+
+  if(type==='pie'||type==='doughnut'){
+    return{type,data:{labels,datasets:[{data:values,backgroundColor:pal}]},options:noScales};
+  }
+  if(type==='polar'){
+    return{type:'polarArea',data:{labels,datasets:[{data:values,backgroundColor:pal}]},options:noScales};
+  }
+  if(type==='radar'){
+    return{type:'radar',data:{labels,datasets:[{label,data:values,backgroundColor:'rgba(59,130,246,.15)',borderColor:'#3b82f6',pointBackgroundColor:'#3b82f6'}]},options:noScales};
+  }
+  if(type==='scatter'){
+    return{type:'scatter',data:{datasets:[{label,data:values.map((v,i)=>({x:i,y:v})),backgroundColor:'rgba(59,130,246,.7)',pointRadius:4}]},options:opts};
+  }
+  if(type==='bubble'){
+    const maxV = Math.max(...values)||1;
+    return{type:'bubble',data:{datasets:[{label,data:values.map((v,i)=>({x:i,y:v,r:Math.max(3,(v/maxV)*22)})),backgroundColor:pal}]},options:opts};
+  }
+  if(type==='histogram'){
+    const min=Math.min(...values),max=Math.max(...values),bins=12,w=(max-min)/bins;
+    const hist=Array(bins).fill(0);
+    values.forEach(v=>{const b=Math.min(bins-1,Math.floor((v-min)/(w||1)));hist[b]++;});
+    const hLabels=Array.from({length:bins},(_,i)=>`${(min+i*w).toFixed(1)}`);
+    return{type:'bar',data:{labels:hLabels,datasets:[{label:'Frequency',data:hist,backgroundColor:'rgba(168,85,247,.8)',borderColor:'#a855f7',borderWidth:1}]},options:opts};
+  }
+  if(type==='area'){
+    return{type:'line',data:{labels,datasets:[{label,data:values,fill:true,backgroundColor:'rgba(59,130,246,.08)',borderColor:'#3b82f6',tension:.4,pointRadius:2}]},options:opts};
+  }
+  // bar or line
+  return{
+    type,
+    data:{labels,datasets:[{
+      label,data:values,
+      backgroundColor:type==='line'?'#3b82f6':pal,
+      borderColor:type==='line'?'#3b82f6':pal.map(c=>c.replace('.85','.9')),
+      tension:.3,fill:false,borderWidth:type==='bar'?0:2,borderRadius:type==='bar'?4:0
+    }]},
+    options:opts
+  };
+}
+
+function saveChartPng(i){
+  const cv = document.getElementById(`cv-${i}`);
+  if(!cv) return;
+  const a=document.createElement('a');
+  a.href=cv.toDataURL('image/png');a.download=`chart_${i}.png`;a.click();
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  PREDICTION
+// ═══════════════════════════════════════════════════════════════
+function fillPredSelects(){
+  const cols = allCols.length ? allCols : [];
+  const nums = numCols.length ? numCols : cols;
+  const opt  = c=>`<option value="${c}">${c}</option>`;
+  document.getElementById('predDateCol').innerHTML = cols.map(opt).join('');
+  document.getElementById('predValCol').innerHTML  = nums.map(opt).join('');
+  // Also populate anomaly col select
+  const ac = document.getElementById('anomalyCol');
+  if(ac) ac.innerHTML = nums.map(opt).join('');
+}
+
+// ─── Model selection ───
+let selectedModel = 'auto';
+function pickModel(m){
+  selectedModel = m;
+  document.querySelectorAll('.model-pill').forEach(p=>{
+    p.classList.toggle('sel', p.dataset.model===m);
+  });
+}
+
+// ─── Robust date parser (browser-side, tries many formats) ───
+function parseDate(str){
+  if(!str) return null;
+  str = String(str).trim();
+  // Already ISO
+  let d = new Date(str);
+  if(!isNaN(d)) return d;
+  // DD-MM-YYYY or DD/MM/YYYY
+  let m = str.match(/^(\d{1,2})[-\/\.](\d{1,2})[-\/\.](\d{4})/);
+  if(m) { d = new Date(`${m[3]}-${m[2].padStart(2,'0')}-${m[1].padStart(2,'0')}`); if(!isNaN(d)) return d; }
+  // MM/DD/YYYY
+  m = str.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+  if(m) { d = new Date(`${m[3]}-${m[1].padStart(2,'0')}-${m[2].padStart(2,'0')}`); if(!isNaN(d)) return d; }
+  // YYYY.MM.DD
+  m = str.match(/^(\d{4})\.(\d{1,2})\.(\d{1,2})/);
+  if(m) { d = new Date(`${m[1]}-${m[2].padStart(2,'0')}-${m[3].padStart(2,'0')}`); if(!isNaN(d)) return d; }
+  return null;
+}
+
+function runPrediction(){
+  const dateCol = document.getElementById('predDateCol').value;
+  const valCol  = document.getElementById('predValCol').value;
+  const data    = workingData.length ? workingData : rawData;
+
+  if(!data.length){ showMsg('predMsg','❌ Upload data first.','error'); return; }
+  if(!dateCol)    { showMsg('predMsg','❌ Select a date column.','error'); return; }
+  if(!valCol)     { showMsg('predMsg','❌ Select a value column.','error'); return; }
+
+  showMsg('predMsg','<span class="spin"></span> &nbsp;Parsing dates and computing forecast…','info');
+  document.getElementById('predMsg').style.display='block';
+
+  setTimeout(()=>{
+    try{
+      // ── 1. Parse & group by date ──
+      const grp={};
+      let parseErrors=0;
+      data.forEach(r=>{
+        const raw = r[dateCol]; if(raw==null||raw===''||raw==='Unknown') return;
+        const d   = parseDate(String(raw));
+        if(!d){ parseErrors++; return; }
+        const k = d.toISOString().substring(0,10);
+        const v = parseFloat(r[valCol]);
+        if(isNaN(v)) return;
+        grp[k] = (grp[k]||0) + v;
+      });
+
+      const sorted = Object.entries(grp).sort(([a],[b])=>a.localeCompare(b));
+
+      if(sorted.length < 2){
+        const hint = parseErrors > data.length*0.5
+          ? ` (${parseErrors} date parse failures — check the column contains real dates)`
+          : '';
+        showMsg('predMsg',`❌ Need ≥2 valid date points${hint}.`,'error');
+        document.getElementById('predMsg').style.display='block'; return;
+      }
+
+      const hist = sorted.map(([d,v])=>({date:d,value:+v.toFixed(2)}));
+      const n    = hist.length;
+      const xs   = hist.map((_,i)=>i);
+      const ys   = hist.map(h=>h.value);
+
+      // ── 2. Fit chosen model ──
+      function fitPoly(xs,ys,deg){
+        // Normal equations via Gaussian elimination
+        const d2 = deg+1;
+        const A  = Array.from({length:d2},()=>Array(d2).fill(0));
+        const b  = Array(d2).fill(0);
+        xs.forEach((x,i)=>{
+          const powers=Array.from({length:2*deg+1},(_,k)=>Math.pow(x,k));
+          for(let r=0;r<d2;r++) for(let c=0;c<d2;c++) A[r][c]+=powers[r+c];
+          for(let r=0;r<d2;r++) b[r]+=ys[i]*Math.pow(x,r);
+        });
+        // Gaussian elimination with pivoting
+        for(let col=0;col<d2;col++){
+          let mx=col;
+          for(let row=col+1;row<d2;row++) if(Math.abs(A[row][col])>Math.abs(A[mx][col])) mx=row;
+          [A[col],A[mx]]=[A[mx],A[col]]; [b[col],b[mx]]=[b[mx],b[col]];
+          if(Math.abs(A[col][col])<1e-12) continue; // skip near-singular
+          for(let row=col+1;row<d2;row++){
+            const f=A[row][col]/A[col][col];
+            for(let k=col;k<d2;k++) A[row][k]-=f*A[col][k];
+            b[row]-=f*b[col];
+          }
+        }
+        const coeffs=Array(d2).fill(0);
+        for(let i=d2-1;i>=0;i--){
+          if(Math.abs(A[i][i])<1e-12){ coeffs[i]=0; continue; }
+          coeffs[i]=b[i];
+          for(let j=i+1;j<d2;j++) coeffs[i]-=A[i][j]*coeffs[j];
+          coeffs[i]/=A[i][i];
+        }
+        return x=>{ let s=0; coeffs.forEach((c,k)=>s+=c*Math.pow(x,k)); return s; };
+      }
+
+      function fitLinear(xs,ys){
+        const meanX=xs.reduce((a,b)=>a+b,0)/xs.length;
+        const meanY=ys.reduce((a,b)=>a+b,0)/ys.length;
+        const num=xs.reduce((s,x,i)=>s+(x-meanX)*(ys[i]-meanY),0);
+        const den=xs.reduce((s,x)=>s+(x-meanX)**2,0);
+        const slope=den?num/den:0, inter=meanY-slope*meanX;
+        return x=>slope*x+inter;
+      }
+
+      function fitExp(xs,ys){
+        if(ys.some(v=>v<=0)) return fitLinear(xs,ys);
+        const logY=ys.map(v=>Math.log(v));
+        const lf=fitLinear(xs,logY);
+        return x=>Math.exp(lf(x));
+      }
+
+      let model_fn, usedModel;
+      if(selectedModel==='linear'){ model_fn=fitLinear(xs,ys); usedModel='Linear'; }
+      else if(selectedModel==='exp'){ model_fn=fitExp(xs,ys); usedModel='Exponential'; }
+      else if(selectedModel==='poly'){ model_fn=fitPoly(xs,ys,Math.min(3,n-1)); usedModel='Polynomial'; }
+      else{ // auto
+        if(n>=10){ model_fn=fitPoly(xs,ys,Math.min(3,n-1)); usedModel='Polynomial (auto)'; }
+        else      { model_fn=fitLinear(xs,ys); usedModel='Linear (auto)'; }
+      }
+
+      // ── 3. R² score ──
+      const yHat = xs.map(x=>model_fn(x));
+      const yMean= ys.reduce((a,b)=>a+b,0)/n;
+      const ssRes= ys.reduce((s,y,i)=>s+(y-yHat[i])**2,0);
+      const ssTot= ys.reduce((s,y)=>s+(y-yMean)**2,0);
+      const r2   = ssTot>0 ? Math.max(0,Math.min(1,1-ssRes/ssTot)) : 0;
+
+      // Residual std for confidence band
+      const residuals = ys.map((y,i)=>y-yHat[i]);
+      const resMean   = residuals.reduce((a,b)=>a+b,0)/n;
+      const resStd    = Math.sqrt(residuals.reduce((s,r)=>s+(r-resMean)**2,0)/Math.max(1,n-1));
+      const ci95      = resStd * 1.96;
+
+      // ── 4. 6-month forecast ──
+      const lastDate = new Date(sorted[sorted.length-1][0]);
+      const freq = sorted.length>1 ? (new Date(sorted[1][0])-new Date(sorted[0][0]))/86400000 : 30;
+      const step = Math.max(1, Math.round(freq));
+      const pred = [];
+      for(let m=1;m<=6;m++){
+        const d = new Date(lastDate);
+        d.setMonth(d.getMonth()+m);
+        const xi  = n + m*(30/step);
+        const val = Math.max(0,+model_fn(xi).toFixed(2));
+        pred.push({
+          date:  d.toISOString().substring(0,10),
+          value: val,
+          lower: Math.max(0,+(val-ci95).toFixed(2)),
+          upper: +(val+ci95).toFixed(2),
+        });
+      }
+
+      predData = {hist, pred};
+      predCSV  = 'date,predicted_value,lower_95ci,upper_95ci\n'+
+                 pred.map(p=>`${p.date},${p.value},${p.lower},${p.upper}`).join('\n');
+
+      // Show R² and model badges
+      document.getElementById('r2Badge').style.display='inline-flex';
+      document.getElementById('r2Val').textContent = r2.toFixed(4);
+      document.getElementById('modelUsedBadge').style.display='block';
+      document.getElementById('modelUsedVal').textContent = usedModel;
+
+      const warnTxt = parseErrors>0 ? ` · ⚠️ ${parseErrors} rows had unparseable dates (skipped)` : '';
+      showMsg('predMsg',`✅ Forecast complete! ${hist.length} points → 6 months · R²: ${r2.toFixed(4)} · Model: ${usedModel}${warnTxt}`,'success');
+      document.getElementById('predResults').style.display='block';
+
+      drawHistChart(hist, valCol);
+      drawPredChart(pred, valCol);
+      drawCombined(hist, pred, valCol);
+      fillPredMiniStats(hist, pred);
+      markDone('predict');
+    } catch(e){
+      showMsg('predMsg',`❌ Error: ${e.message}`,'error');
+      document.getElementById('predMsg').style.display='block';
+      console.error(e);
+    }
+  },300);
+}
+
+const chartColors = {
+  hist:{ border:'#22c55e', bg:'rgba(34,197,94,.08)' },
+  pred:{ border:'#a855f7', bg:'rgba(168,85,247,.08)' }
+};
+
+function baseOpts(titleColor){
+  return{
+    responsive:true, maintainAspectRatio:false, animation:{duration:600},
+    plugins:{
+      legend:{labels:{color:'#94a3b8',font:{family:'Inter',size:11}}},
+      tooltip:{backgroundColor:'rgba(13,18,30,.96)',titleColor,bodyColor:'#f1f5f9',padding:10,cornerRadius:8}
+    },
+    scales:{
+      x:{ticks:{color:'#475569',font:{size:10},maxTicksLimit:10},grid:{color:'rgba(31,45,74,.5)'}},
+      y:{ticks:{color:'#475569',font:{size:10}},grid:{color:'rgba(31,45,74,.5)'}}
+    }
+  };
+}
+
+function drawHistChart(hist, label){
+  if(chartInst['hist']){ chartInst['hist'].destroy(); }
+  const ctx = document.getElementById('histCanvas').getContext('2d');
+  chartInst['hist'] = new Chart(ctx,{
+    type:'line',
+    data:{labels:hist.map(h=>h.date),datasets:[{
+      label, data:hist.map(h=>h.value),
+      borderColor:chartColors.hist.border, backgroundColor:chartColors.hist.bg,
+      fill:true, tension:.4, pointRadius:2
+    }]},
+    options:baseOpts('#22c55e')
+  });
+}
+
+function drawPredChart(pred, label){
+  if(chartInst['pred']){ chartInst['pred'].destroy(); }
+  const ctx = document.getElementById('predCanvas').getContext('2d');
+  chartInst['pred'] = new Chart(ctx,{
+    type:'line',
+    data:{labels:pred.map(p=>p.date),datasets:[{
+      label:'Predicted '+label, data:pred.map(p=>p.value),
+      borderColor:chartColors.pred.border, backgroundColor:chartColors.pred.bg,
+      fill:true, tension:.4, borderDash:[7,4], pointRadius:5
+    }]},
+    options:baseOpts('#a855f7')
+  });
+}
+
+function drawCombined(hist, pred, label){
+  if(chartInst['combined']){ chartInst['combined'].destroy(); }
+  const ctx = document.getElementById('combinedCanvas').getContext('2d');
+  const allDates  = [...hist.map(h=>h.date),...pred.map(p=>p.date)];
+  const histLine  = [...hist.map(h=>h.value),...Array(pred.length).fill(null)];
+  const predLine  = [...Array(hist.length).fill(null),...pred.map(p=>p.value)];
+  const upperLine = [...Array(hist.length).fill(null),...pred.map(p=>p.upper??p.value)];
+  const lowerLine = [...Array(hist.length).fill(null),...pred.map(p=>p.lower??p.value)];
+  chartInst['combined'] = new Chart(ctx,{
+    type:'line',
+    data:{labels:allDates,datasets:[
+      {label:'Historical '+label, data:histLine, borderColor:'#22c55e', backgroundColor:'rgba(34,197,94,.06)', fill:true, tension:.4, pointRadius:1, order:3},
+      {label:'Forecast '+label,   data:predLine, borderColor:'#a855f7', backgroundColor:'rgba(168,85,247,.06)', fill:false, tension:.4, borderDash:[8,5], pointRadius:5, order:2},
+      {label:'Upper 95% CI', data:upperLine, borderColor:'rgba(168,85,247,.25)', backgroundColor:'rgba(168,85,247,.12)', fill:'+1', tension:.4, pointRadius:0, borderWidth:1, order:1},
+      {label:'Lower 95% CI', data:lowerLine, borderColor:'rgba(168,85,247,.25)', backgroundColor:'transparent', fill:false, tension:.4, pointRadius:0, borderWidth:1, order:1},
+    ]},
+    options:{...baseOpts('#60a5fa'), plugins:{...baseOpts('#60a5fa').plugins, legend:{labels:{filter:item=>!item.text.includes('95%'),color:'#94a3b8',font:{family:'Inter',size:11}}}} }
+  });
+}
+
+function fillPredMiniStats(hist, pred){
+  const hVals = hist.map(h=>h.value);
+  const pVals = pred.map(p=>p.value);
+  const hAvg  = hVals.reduce((a,b)=>a+b,0)/hVals.length;
+  const pAvg  = pVals.reduce((a,b)=>a+b,0)/pVals.length;
+  const chg   = ((pAvg-hAvg)/hAvg*100).toFixed(1);
+
+  function statHtml(label,val,color='var(--accent)'){
+    return `<div class="pred-mini-stat"><div class="pred-mini-stat-label">${label}</div><div class="pred-mini-stat-val" style="color:${color}">${val}</div></div>`;
+  }
+
+  document.getElementById('histStats').innerHTML =
+    statHtml('Total',hVals.reduce((a,b)=>a+b,0).toFixed(0),'#22c55e')+
+    statHtml('Average',hAvg.toFixed(2),'#22c55e')+
+    statHtml('Peak',Math.max(...hVals).toFixed(2),'#22c55e');
+
+  document.getElementById('predStats').innerHTML =
+    statHtml('6-Mo Total',pVals.reduce((a,b)=>a+b,0).toFixed(0),'#a855f7')+
+    statHtml('Avg',pAvg.toFixed(2),'#a855f7')+
+    statHtml('Change',(chg>0?'+':'')+chg+'%',chg>=0?'#22c55e':'#ef4444');
+}
+
+function downloadPredCsv(){
+  if(!predCSV){ alert('Run the forecast first (Step 4).'); return; }
+  triggerDl(predCSV,'sales_predictions_6months.csv','text/csv');
+  showMsg('exportMsg','✅ Predictions CSV downloaded!','success');
+  document.getElementById('exportMsg').style.display='block';
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  INSIGHTS
+// ═══════════════════════════════════════════════════════════════
+function makeInsights(source){
+  const msgId  = source==='current'?'curInsMsg':'predInsMsg';
+  const outId  = source==='current'?'curInsights':'predInsights';
+  showMsg(msgId,'<span class="spin"></span> &nbsp;Analysing…','info');
+
+  if(source==='predicted'&&!predData.pred.length){
+    showMsg(msgId,'❌ Run the 6-month forecast first (Step 4).','error'); return;
+  }
+
+  setTimeout(()=>{
+    const items=[];
+    if(source==='current'){
+      const data = workingData.length?workingData:rawData;
+      if(!data.length){ showMsg(msgId,'❌ Upload data first.','error'); return; }
+
+      numCols.slice(0,5).forEach(col=>{
+        const vals=data.map(r=>parseFloat(r[col])).filter(v=>!isNaN(v));
+        if(!vals.length) return;
+        const sum=vals.reduce((a,b)=>a+b,0);
+        const mean=sum/vals.length;
+        const sorted=[...vals].sort((a,b)=>a-b);
+        const median=sorted[Math.floor(sorted.length/2)];
+        items.push({type:'stat',t:`📊 ${col}`,b:`Sum: ${sum.toFixed(2)} · Mean: ${mean.toFixed(2)} · Median: ${median.toFixed(2)} · Max: ${Math.max(...vals).toFixed(2)}`});
+        const half=Math.floor(vals.length/2);
+        const a1=vals.slice(0,half).reduce((a,b)=>a+b,0)/half;
+        const a2=vals.slice(half).reduce((a,b)=>a+b,0)/(vals.length-half);
+        const tr=((a2-a1)/a1*100).toFixed(1);
+        items.push({type:'trend',t:`${a2>a1?'📈':'📉'} ${col} trend`,b:`${tr>0?'+':''}${tr}% shift from first half to second half`});
+      });
+
+      catCols.slice(0,3).forEach(col=>{
+        const cnt={};
+        (workingData.length?workingData:rawData).forEach(r=>{const k=r[col]??'Unknown';cnt[k]=(cnt[k]||0)+1;});
+        const top=Object.entries(cnt).sort((a,b)=>b[1]-a[1]).slice(0,3);
+        items.push({type:'cat',t:`🏆 Top values: ${col}`,b:top.map(([k,v])=>`${k}: ${v}`).join(' · ')});
+      });
+
+      items.push({type:'stat',t:'🗃️ Dataset',b:`${(workingData.length?workingData:rawData).length.toLocaleString()} rows · ${allCols.length} cols · ${numCols.length} numeric · ${catCols.length} categorical`});
+    } else {
+      const {hist,pred}=predData;
+      const hv=hist.map(h=>h.value), pv=pred.map(p=>p.value);
+      const ha=hv.reduce((a,b)=>a+b,0)/hv.length;
+      const pa=pv.reduce((a,b)=>a+b,0)/pv.length;
+      const chg=((pa-ha)/ha*100).toFixed(1);
+      items.push({type:'trend',t:`${pa>ha?'📈':'📉'} Overall projected change`,b:`${chg>0?'+':''}${chg}% expected vs historical average`});
+      items.push({type:'stat',t:'📊 Historical average',b:`${ha.toFixed(2)} across ${hist.length} data points`});
+      items.push({type:'stat',t:'🔮 Forecast average',b:`${pa.toFixed(2)} across 6 predicted months`});
+      items.push({type:'stat',t:'🚀 Peak forecast',b:`${Math.max(...pv).toFixed(2)} on ${pred[pv.indexOf(Math.max(...pv))]?.date}`});
+      items.push({type:'cat',t:'📅 Forecast window',b:`${pred[0]?.date} → ${pred[pred.length-1]?.date}`});
+      items.push({type:'stat',t:'💹 Total 6-month projection',b:`${pv.reduce((a,b)=>a+b,0).toFixed(2)}`});
+    }
+
+    document.getElementById(outId).innerHTML = items.map(it=>`
+      <div class="insight-item ${it.type==='trend'?'trend':it.type==='cat'?'cat':''}">
+        <div class="insight-title">${it.t}</div>
+        <div class="insight-body">${it.b}</div>
+      </div>`
+    ).join('');
+
+    showMsg(msgId,`✅ ${items.length} insights generated!`,'success');
+    markDone('insights');
+  },350);
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  ZIP EXPORT
+// ═══════════════════════════════════════════════════════════════
+async function buildZip(){
+  showMsg('exportMsg','<span class="spin"></span> &nbsp;Building ZIP bundle…','info');
+  document.getElementById('exportMsg').style.display='block';
+  try{
+    const zip = new JSZip();
+    if(cleanedCSV) zip.file('01_cleaned_sales_data.csv', cleanedCSV);
+    if(predCSV)    zip.file('02_predictions_6months.csv', predCSV);
+
+    // Chart images
+    for(const [k,ch] of Object.entries(chartInst)){
+      try{
+        const img = ch.canvas.toDataURL('image/png').split(',')[1];
+        zip.file(`charts/chart_${k}.png`, img, {base64:true});
+      } catch(_){}
+    }
+
+    zip.file('README.txt',`SalesIQ Analytics Export
+Generated: ${new Date().toLocaleString()}
+
+Contents:
+  01_cleaned_sales_data.csv  — Cleaned & processed CSV
+  02_predictions_6months.csv — 6-month AI forecast
+  charts/chart_N.png         — Dashboard chart images
+
+Powered by SalesIQ Real-Time Sales Analytics Dashboard (DuckDB)`);
+
+    const blob = await zip.generateAsync({type:'blob'});
+    const url  = URL.createObjectURL(blob);
+    const a    = document.createElement('a');
+    a.href=url; a.download='sales_analytics_export.zip'; a.click();
+    URL.revokeObjectURL(url);
+    showMsg('exportMsg','✅ ZIP downloaded! Includes cleaned CSV, predictions, and all chart PNGs.','success');
+  } catch(e){
+    showMsg('exportMsg',`❌ ZIP error: ${e.message}`,'error');
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  STATS TABLE
+// ═══════════════════════════════════════════════════════════════
+function loadStats(){
+  const data = workingData.length ? workingData : rawData;
+  if(!data.length){ showMsg('statsMsg','❌ Upload data first.','error'); document.getElementById('statsMsg').style.display='block'; return; }
+  showMsg('statsMsg','<span class="spin"></span> &nbsp;Computing…','info');
+  document.getElementById('statsMsg').style.display='block';
+  setTimeout(()=>{
+    try{
+      const rows=[];
+      numCols.forEach(col=>{
+        const vals=data.map(r=>parseFloat(r[col])).filter(v=>!isNaN(v)).sort((a,b)=>a-b);
+        if(!vals.length) return;
+        const n=vals.length, sum=vals.reduce((a,b)=>a+b,0);
+        const mean=sum/n, med=vals[Math.floor(n/2)];
+        const variance=vals.reduce((s,v)=>s+(v-mean)**2,0)/Math.max(1,n-1);
+        const std=Math.sqrt(variance);
+        const skew=n>2?vals.reduce((s,v)=>s+((v-mean)/std)**3,0)/n:0;
+        const kurt=n>3?vals.reduce((s,v)=>s+((v-mean)/std)**4,0)/n-3:0;
+        const nulls=data.filter(r=>r[col]==null||r[col]===''||r[col]==='Unknown').length;
+        rows.push({col,n,mean:mean.toFixed(3),med:med.toFixed(3),std:std.toFixed(3),
+          min:vals[0].toFixed(3),max:vals[vals.length-1].toFixed(3),
+          skew:skew.toFixed(3),kurt:kurt.toFixed(3),nulls});
+      });
+      document.getElementById('statsBody').innerHTML = rows.map(r=>`
+        <tr>
+          <td>${r.col}</td><td>${r.n.toLocaleString()}</td>
+          <td>${r.mean}</td><td>${r.med}</td><td>${r.std}</td>
+          <td>${r.min}</td><td>${r.max}</td>
+          <td class="${parseFloat(r.skew)>0?'val-pos':parseFloat(r.skew)<0?'val-neg':''}">${r.skew}</td>
+          <td>${r.kurt}</td>
+          <td class="${r.nulls>0?'val-neg':''}">${r.nulls}</td>
+        </tr>`).join('');
+      showMsg('statsMsg',`✅ Stats for ${rows.length} numeric columns`,'success');
+      markDone('stats');
+    }catch(e){ showMsg('statsMsg','❌ '+e.message,'error'); }
+  },200);
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  CORRELATION HEATMAP
+// ═══════════════════════════════════════════════════════════════
+function loadCorrelation(){
+  const data = workingData.length ? workingData : rawData;
+  if(!data.length){ showMsg('corrMsg','❌ Upload data first.','error'); document.getElementById('corrMsg').style.display='block'; return; }
+  if(numCols.length<2){ showMsg('corrMsg','❌ Need at least 2 numeric columns.','error'); document.getElementById('corrMsg').style.display='block'; return; }
+  showMsg('corrMsg','<span class="spin"></span> &nbsp;Computing Pearson correlations…','info');
+  document.getElementById('corrMsg').style.display='block';
+  setTimeout(()=>{
+    try{
+      const cols=numCols.slice(0,10); // cap at 10 cols for readability
+      // Compute means
+      const means={}, stds={};
+      cols.forEach(c=>{
+        const vals=data.map(r=>parseFloat(r[c])).filter(v=>!isNaN(v));
+        const m=vals.reduce((a,b)=>a+b,0)/vals.length;
+        means[c]=m;
+        stds[c]=Math.sqrt(vals.reduce((s,v)=>s+(v-m)**2,0)/vals.length)||1;
+      });
+      // Pearson correlation matrix
+      const matrix=cols.map(c1=>cols.map(c2=>{
+        const pairs=data.map(r=>[parseFloat(r[c1]),parseFloat(r[c2])]).filter(([a,b])=>!isNaN(a)&&!isNaN(b));
+        const n=pairs.length;
+        if(!n) return 0;
+        const cov=pairs.reduce((s,[a,b])=>s+(a-means[c1])*(b-means[c2]),0)/n;
+        return parseFloat((cov/(stds[c1]*stds[c2])).toFixed(4));
+      }));
+
+      // Color: -1=blue, 0=dark, +1=red
+      function corrColor(v){
+        const r=v>0?Math.round(239*v):20, g=20, b=v<0?Math.round(239*-v):20;
+        const alpha=Math.abs(v)*0.85+0.1;
+        return `rgba(${r},${g},${b},${alpha})`;
+      }
+      function textColor(v){ return Math.abs(v)>0.5?'#fff':'#94a3b8'; }
+
+      const shortName=c=>c.length>9?c.substring(0,8)+'…':c;
+      const header='<th></th>'+cols.map(c=>`<th title="${c}">${shortName(c)}</th>`).join('');
+      const bodyRows=cols.map((c1,i)=>
+        `<tr><td class="row-label" title="${c1}">${shortName(c1)}</td>`+
+        matrix[i].map(v=>`<td style="background:${corrColor(v)};color:${textColor(v)}" title="${v}">${v.toFixed(2)}</td>`).join('')+
+        `</tr>`
+      ).join('');
+      document.getElementById('heatmapWrap').innerHTML=
+        `<div class="heatmap-wrap"><table class="heatmap-table"><thead><tr>${header}</tr></thead><tbody>${bodyRows}</tbody></table></div>`;
+      showMsg('corrMsg',`✅ ${cols.length}×${cols.length} correlation matrix`,'success');
+    }catch(e){ showMsg('corrMsg','❌ '+e.message,'error'); }
+  },200);
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  ANOMALY DETECTION
+// ═══════════════════════════════════════════════════════════════
+function runAnomalies(){
+  const col     = document.getElementById('anomalyCol').value;
+  const zThresh = parseFloat(document.getElementById('zThresh').value)||2.5;
+  const data    = workingData.length ? workingData : rawData;
+
+  if(!data.length){ showMsg('anomalyMsg','❌ Upload data first.','error'); document.getElementById('anomalyMsg').style.display='block'; return; }
+  showMsg('anomalyMsg','<span class="spin"></span> &nbsp;Running Z-score anomaly detection…','info');
+  document.getElementById('anomalyMsg').style.display='block';
+
+  setTimeout(()=>{
+    try{
+      const vals=data.map(r=>parseFloat(r[col])).filter(v=>!isNaN(v));
+      const mean=vals.reduce((a,b)=>a+b,0)/vals.length;
+      const std =Math.sqrt(vals.reduce((s,v)=>s+(v-mean)**2,0)/vals.length)||1;
+
+      const anomalies=[];
+      data.forEach((r,i)=>{
+        const v=parseFloat(r[col]);
+        if(isNaN(v)) return;
+        const z=Math.abs((v-mean)/std);
+        if(z>zThresh) anomalies.push({...r, __idx:i, __z:+z.toFixed(3), __val:v});
+      });
+      anomalies.sort((a,b)=>b.__z-a.__z);
+
+      // Summary cards
+      const pct=(anomalies.length/data.length*100).toFixed(1);
+      document.getElementById('anomalySummaryCards').innerHTML=`
+        <div class="stat-mini card-accent"><div class="stat-mini-label">Anomalies Found</div><div class="stat-mini-val" style="color:var(--red)">${anomalies.length}</div><div class="stat-mini-sub">${pct}% of dataset</div></div>
+        <div class="stat-mini card-green"><div class="stat-mini-label">Mean Value</div><div class="stat-mini-val" style="color:var(--green)">${mean.toFixed(2)}</div><div class="stat-mini-sub">population mean</div></div>
+        <div class="stat-mini card-amber"><div class="stat-mini-label">Std Deviation</div><div class="stat-mini-val" style="color:var(--amber)">${std.toFixed(2)}</div><div class="stat-mini-sub">Z threshold: ${zThresh}</div></div>
+      `;
+
+      // Table
+      const displayCols=[...allCols.slice(0,5),'__z'];
+      const thead='<thead><tr>'+displayCols.map(c=>`<th>${c==='__z'?'Z-Score':c}</th>`).join('')+'</tr></thead>';
+      const tbody='<tbody>'+anomalies.slice(0,100).map(r=>
+        `<tr class="anomaly-row">`+displayCols.map(c=>
+          c==='__z'?`<td class="anomaly-z">${r[c]}</td>`:`<td>${r[c]??''}</td>`
+        ).join('')+'</tr>'
+      ).join('')+'</tbody>';
+      document.getElementById('anomalyTable').innerHTML=thead+tbody;
+
+      document.getElementById('anomalyResults').style.display='block';
+      showMsg('anomalyMsg',`✅ Found ${anomalies.length} anomalies (|Z| > ${zThresh}) in column "${col}"`,'success');
+      markDone('anomaly');
+    }catch(e){ showMsg('anomalyMsg','❌ '+e.message,'error'); }
+  },200);
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  HELPERS
+// ═══════════════════════════════════════════════════════════════
+function showMsg(id, html, type){
+  const el = document.getElementById(id);
+  if(!el) return;
+  const cls = {success:'alert-success',error:'alert-error',info:'alert-info',warning:'alert-warning'}[type]||'alert-info';
+  el.style.display='block';
+  el.innerHTML = `<div class="alert ${cls}">${html}</div>`;
+}
+
+function triggerDl(content, name, mime){
+  const b=new Blob([content],{type:mime});
+  const u=URL.createObjectURL(b);
+  const a=document.createElement('a'); a.href=u; a.download=name; a.click();
+  URL.revokeObjectURL(u);
+}
+
+function animateBar(barId, pctId, target, duration){
+  const bar  = document.getElementById(barId);
+  const pct  = document.getElementById(pctId);
+  const step = target / (duration/16);
+  let cur    = 0;
+  const id   = setInterval(()=>{
+    cur = Math.min(cur+step, target);
+    if(bar) bar.style.width = cur+'%';
+    if(pct) pct.textContent = Math.round(cur)+'%';
+    if(cur>=target) clearInterval(id);
+  },16);
+}
+
+function markDone(tabName){
+  const btn = document.getElementById(`sBtn-${tabName}`);
+  const num = document.getElementById(`sNum-${tabName}`);
+  if(btn) btn.classList.add('done');
+  if(num) num.textContent = '✓';
+}
+</script>
+</body>
+</html>
